@@ -40,3 +40,53 @@ func newCreateVenuesResponse(venues *domain.Venue) createVenuesResponse {
 		UpdatedAt: venues.UpdatedAt,
 	}
 }
+
+type requestEventCreate struct {
+	ID          uuid.UUID  `json:"id"`
+	VenueID     uuid.UUID  `json:"venue_id"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description"`
+	StartsAt    time.Time  `json:"starts_at"`
+	EndsAt      *time.Time `json:"ends_at"`
+}
+
+func (r *requestEventCreate) toDomain() domain.CreateEventParams {
+	return domain.CreateEventParams{
+		ID:          r.ID,
+		VenueID:     r.VenueID,
+		Title:       r.Title,
+		Description: r.Description,
+		StartsAt:    r.StartsAt,
+		EndsAt:      r.EndsAt,
+	}
+}
+
+type eventResponse struct {
+	ID          uuid.UUID  `json:"id"`
+	VenueID     uuid.UUID  `json:"venue_id"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description"`
+	StartsAt    time.Time  `json:"starts_at"`
+	EndsAt      *time.Time `json:"ends_at"`
+	Status      string     `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	PublishedAt *time.Time `json:"published_at"`
+	DeletedAt   *time.Time `json:"deleted_at"`
+}
+
+func newEventResponse(event *domain.Event) eventResponse {
+	return eventResponse{
+		ID:          event.ID,
+		VenueID:     event.VenueID,
+		Title:       event.Title,
+		Description: event.Description,
+		StartsAt:    event.StartsAt,
+		EndsAt:      event.EndsAt,
+		Status:      event.Status,
+		CreatedAt:   event.CreatedAt,
+		UpdatedAt:   event.UpdatedAt,
+		PublishedAt: event.PublishedAt,
+		DeletedAt:   event.DeletedAt,
+	}
+}

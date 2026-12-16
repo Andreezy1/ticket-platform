@@ -36,7 +36,10 @@ func newApp(cfg *config.Config) (*App, error) {
 
 	venuesRepo := postgres.CreateNewVenueRepository(db)
 	venuesService := service.CreateNewVenueService(venuesRepo)
-	h := handler.NewHandler(venuesService)
+	eventRepo := postgres.CreateNewEventRepository(db)
+	eventService := service.CreateNewEventService(eventRepo)
+
+	h := handler.NewHandler(venuesService, eventService)
 
 	return &App{
 		Server: createServer(h, cfg),

@@ -3,11 +3,14 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/Andreezy1/ticket-platform/services/event/internal/domain"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 func writeError(w http.ResponseWriter, status int, msg string) {
@@ -65,4 +68,16 @@ func statusFromErr(err error) int {
 	default:
 		return http.StatusInternalServerError
 	}
+}
+
+func parseID(r *http.Request) (uuid.UUID, error) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: invalid id %q", domain.ErrValidate, idStr)
+	}
+	if id == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("%w: invalid id %q", domain.ErrValidate, idStr)
+	}
+	return id, nil
 }

@@ -54,7 +54,7 @@ func createVenueValid() *domain.Venue {
 	}
 }
 
-func TestService_Create(t *testing.T) {
+func TestService_CreateVenue(t *testing.T) {
 	tests := []struct {
 		name         string
 		mutate       func(s *stand)

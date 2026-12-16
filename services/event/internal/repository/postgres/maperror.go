@@ -21,7 +21,12 @@ func mapError(err error) error {
 			return fmt.Errorf("%w: this value already exists", domain.ErrConflict)
 		case pgerrcode.CheckViolation: // 23514 → 400
 			return fmt.Errorf("%w: invalid input", domain.ErrValidate)
+		case pgerrcode.ForeignKeyViolation:
+			if pgErr.ConstraintName == "events_venue_id_fkey" {
+				return fmt.Errorf("%w: venue does not exist", domain.ErrValidate)
+			}
 		}
+
 	}
 	return err
 }

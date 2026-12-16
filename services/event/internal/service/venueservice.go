@@ -26,11 +26,5 @@ func (v *VenueService) Create(ctx context.Context, venue domain.CreateVenueParam
 		return nil, err
 	}
 
-	createVenue, err := v.vRepo.Create(ctx, venue)
-	if err != nil {
-		return nil, err
-	}
-
-	return createVenue, nil
-
+	return v.vRepo.Create(ctx, venue)
 }

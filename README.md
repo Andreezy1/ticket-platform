@@ -8,17 +8,16 @@ production-minded микросервисный проект на Go.
 безопасную аутентификацию, конкурентный доступ к данным, идемпотентность,
 сервисные границы, кеширование, асинхронные события и наблюдаемость.
 
-> **Текущий статус:** проект находится в активной разработке. Auth Service
-> реализован и запускается через Docker Compose. Для Event Service подготовлена
-> и проверяется схема БД; остальные сервисы относятся к roadmap и пока не
-> выдаются за готовую функциональность.
+> **Текущий этап — каталог мероприятий.** Auth и Event запускаются через Docker
+> Compose, у каждого своя база PostgreSQL. В Event уже можно создать площадку
+> и черновик мероприятия. Следующий шаг — публичное чтение по ID.
 
 ## Текущий статус компонентов
 
 | Компонент | Статус | Что есть сейчас |
 | --- | --- | --- |
 | Auth Service | ✅ Реализован | Регистрация, login, JWT/JWKS, refresh rotation, reuse detection, logout, Redis rate limit |
-| Event Service | 🚧 В работе | Миграция каталога: площадки, мероприятия и ценовые зоны |
+| Event Service | 🚧 В работе | Создание площадок и черновиков через HTTP, схема БД для ценовых зон |
 | API Gateway | 📋 Запланирован | Проксирование и проверка JWT по JWKS |
 | Booking Service | 📋 Запланирован | Резервы с TTL, защита от oversell, saga |
 | Payment Service | 📋 Запланирован | Идемпотентность и transactional outbox |
@@ -29,8 +28,9 @@ production-minded микросервисный проект на Go.
 Фактически сейчас реализованный контур выглядит так:
 
 ```text
-Client → Auth Service → PostgreSQL
-                      → Redis
+Client → Auth Service  (:8080) → PostgreSQL Auth
+                              → Redis (лимиты входа)
+Client → Event Service (:8081) → PostgreSQL Event
 ```
 
 Целевое состояние платформы:
@@ -80,7 +80,7 @@ HTTP-сервис регистрации и аутентификации пол�
 - роли `user`, `moderator`, `admin` заложены в БД и JWT как основа будущей
   авторизации.
 
-### HTTP API
+### HTTP API Auth Service
 
 | Метод | Endpoint | Назначение |
 | --- | --- | --- |
@@ -162,15 +162,16 @@ HTTP handler → application service → repository → PostgreSQL
 - интеграционные тесты с реальным PostgreSQL, Testcontainers и CI вынесены в
   roadmap.
 
-## Event Service: текущая работа
+## Event Service
 
-На текущем этапе проектируется каталог. Подготовлена миграция из трёх таблиц:
+Каталог работает как отдельный Go-сервис. При запуске через Compose контейнер
+миграций готовит три таблицы в базе Event:
 
 - `venues` — площадки и IANA timezone;
 - `events` — мероприятия, время, статус публикации и soft delete;
 - `event_zones` — вместимость, цена в минимальных денежных единицах и валюта.
 
-В схеме уже прорабатываются:
+В схеме реализованы следующие ограничения и механизмы:
 
 - `TIMESTAMPTZ` для абсолютного момента времени;
 - валидация IANA timezone через PostgreSQL;
@@ -180,8 +181,18 @@ HTTP handler → application service → repository → PostgreSQL
 - индекс `(starts_at, id)` под будущую keyset pagination;
 - автоматическое обновление `updated_at` триггером БД.
 
-Это пока именно схема данных: Go-приложение Event Service, HTTP API и
-cache-aside ещё не реализованы.
+### HTTP API Event Service
+
+| Метод | Endpoint | Поведение |
+| --- | --- | --- |
+| `GET` | `/healthz` | Возвращает `200`, если процесс обслуживает запросы |
+| `POST` | `/venues` | Принимает `name`, `address` и часовой пояс `timezone`. Возвращает `201` и площадку с UUID, выданным БД |
+| `POST` | `/events` | Принимает клиентский UUID `id`, существующий `venue_id`, `title` и `starts_at`. Поля `description` и `ends_at` необязательны. Возвращает `201` и мероприятие в статусе `draft` |
+
+Для создания мероприятия клиент берёт `venue_id` из ответа на создание
+площадки и генерирует отдельный `id` для самого мероприятия. Повтор запроса
+с тем же `id` возвращает `409 Conflict`. Неизвестный `venue_id` даёт
+`400 Bad Request`. Эти сценарии проверены через HTTP с PostgreSQL 17.
 
 ## Технологии
 
@@ -214,14 +225,15 @@ cache-aside ещё не реализованы.
 │   │   ├── internal/token/           # JWT, refresh tokens и JWKS
 │   │   └── migrations/               # Auth migrations
 │   └── event/
-│       └── migrations/               # схема каталога в разработке
+│       ├── cmd/event/                # запуск и остановка HTTP-сервера
+│       ├── internal/                 # конфигурация, домен, HTTP, сервисы и репозитории
+│       └── migrations/               # схема каталога
 ├── docker-compose.yaml
 └── README.md
 ```
 
-Auth изолирован собственным `go.mod`. Каждый новый runnable-сервис также будет
-получать отдельный Go-модуль; общий пакет и workspace сознательно отложены до
-появления нескольких реализованных сервисов.
+У Auth и Event отдельные файлы `go.mod`. Каждый модуль собирается и тестируется
+из своего каталога.
 
 ## Локальный запуск
 
@@ -258,12 +270,23 @@ DB_SSLMODE=disable
 
 AUTH_ISSUER=ticket-platform-auth
 REDIS_ADDRESS=redis:6379
+
+EVENT_HTTP_PORT=8081
+EVENT_DB_HOST=event-postgres
+EVENT_DB_PORT=5432
+EVENT_DB_USER=ticket_event
+EVENT_DB_PASSWORD=change-me-event
+EVENT_DB_NAME=ticket_event
+EVENT_DB_SSLMODE=disable
 ```
+
+В сети Compose Event подключается к `event-postgres:5432`. Для подключения
+к той же базе с хоста используется `127.0.0.1:5433`.
 
 TTL токенов, Redis timeouts и лимиты login имеют значения по умолчанию и при
 необходимости переопределяются environment-переменными.
 
-### 3. Запустить сервис
+### 3. Запустить сервисы
 
 ```bash
 docker compose config --quiet
@@ -277,12 +300,13 @@ docker compose ps --all
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS \
   http://localhost:8080/healthz
 curl -fsS http://localhost:8080/.well-known/jwks.json
+curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:8081/healthz
 ```
 
-Логи Auth Service:
+Логи обоих сервисов:
 
 ```bash
-docker compose logs -f ticket-platform-auth
+docker compose logs -f ticket-platform-auth ticket-platform-event
 ```
 
 Остановка:
@@ -300,13 +324,20 @@ go -C services/auth mod tidy -diff
 go -C services/auth build ./...
 go -C services/auth vet ./...
 go -C services/auth test -race ./...
+
+go -C services/event mod tidy -diff
+go -C services/event build ./...
+go -C services/event vet ./...
+go -C services/event test -race ./...
 ```
 
 Основная бизнес-логика покрыта unit-тестами, HTTP-тестами через `httptest` и
 тестами Redis-сценариев через `miniredis`. Проверяются JWT/JWKS, состояния
 refresh-токенов, ошибки HTTP API, ограничения rate limiter, IPv6 и поведение
-при недоступном Redis. Интеграционные тесты с реальным PostgreSQL запланированы
-через Testcontainers.
+при недоступном Redis. В Event есть тесты доменной валидации, сервисного слоя
+и HTTP-обработчиков. Успешное создание площадки и мероприятия проверяется
+через маршрутизатор chi с подменой сервиса. Автоматические интеграционные
+тесты с реальным PostgreSQL через Testcontainers запланированы на этап 5.
 
 ## Roadmap
 
@@ -321,15 +352,15 @@ refresh-токенов, ошибки HTTP API, ограничения rate limit
 
 ### Этап 2 — Event Service и API Gateway 🚧
 
-- завершить схему БД каталога;
-- собрать каркас Event Service с отдельным PostgreSQL;
-- реализовать CRUD мероприятий и ценовых зон;
-- добавить видимость каталога по ролям;
-- реализовать Redis cache-aside: TTL, invalidation, negative caching,
-  stampede protection и защиту от stale write после invalidation;
-- собрать минимальный API Gateway;
-- валидировать JWT по JWKS с проверкой `alg`, `iss`, `exp` и `kid`;
-- кешировать JWKS и передавать вниз `sub`/`role`.
+- [x] Создать схему площадок, мероприятий и ценовых зон
+- [x] Собрать каркас Event Service с отдельным PostgreSQL
+- [x] Реализовать создание площадок и черновиков мероприятий
+- [ ] Добавить публичное чтение опубликованного мероприятия по ID
+- [ ] Реализовать публикацию, отмену, работу с ценовыми зонами и видимость по ролям
+- [ ] Добавить Redis cache-aside с TTL, инвалидацией, кешированием промахов,
+  защитой от stampede и записи устаревшего значения после инвалидации
+- [ ] Собрать минимальный Gateway с проксированием, кешем JWKS, проверкой
+  `alg`, `iss`, `exp` и `kid` и передачей `sub`/`role`
 
 ### Этап 3 — Booking Service 📋
 

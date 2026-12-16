@@ -1,4 +1,4 @@
 .env
-CLAUDE.md
+AGENTS.md
 *.pem
 **/keys/
