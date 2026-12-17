@@ -57,6 +57,17 @@ func (e *eventRepository) Publish(ctx context.Context, id uuid.UUID) (*domain.Ev
 	return scanEvent(e.db.QueryRow(ctx, query, id))
 }
 
+func (e *eventRepository) Cancel(ctx context.Context, id uuid.UUID) (*domain.Event, error) {
+	query := `UPDATE events
+			SET status = 'cancelled'
+			WHERE id = $1
+			AND status IN ('draft', 'published')
+			AND deleted_at IS NULL
+			RETURNING id, venue_id, title, description, status, starts_at , ends_at, published_at, created_at, updated_at, deleted_at
+	`
+	return scanEvent(e.db.QueryRow(ctx, query, id))
+}
+
 func scanEvent(row pgx.Row) (*domain.Event, error) {
 	var event domain.Event
 	err := row.Scan(

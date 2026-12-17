@@ -11,6 +11,7 @@ type EventRepository interface {
 	Create(ctx context.Context, event domain.CreateEventParams) (*domain.Event, error)
 	GetPublishedByID(ctx context.Context, id uuid.UUID) (*domain.Event, error)
 	Publish(ctx context.Context, id uuid.UUID) (*domain.Event, error)
+	Cancel(ctx context.Context, id uuid.UUID) (*domain.Event, error)
 }
 
 type EventService struct {
@@ -38,4 +39,8 @@ func (e *EventService) GetPublishedByID(ctx context.Context, id uuid.UUID) (*dom
 
 func (e *EventService) Publish(ctx context.Context, id uuid.UUID) (*domain.Event, error) {
 	return e.eRepo.Publish(ctx, id)
+}
+
+func (e *EventService) Cancel(ctx context.Context, id uuid.UUID) (*domain.Event, error) {
+	return e.eRepo.Cancel(ctx, id)
 }

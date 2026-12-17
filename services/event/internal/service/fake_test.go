@@ -48,6 +48,11 @@ type publishCalls struct {
 	context context.Context
 }
 
+type cancelCalls struct {
+	ID      uuid.UUID
+	context context.Context
+}
+
 type fakeEventRepo struct {
 	createEvent      *domain.Event
 	createErr        error
@@ -60,6 +65,10 @@ type fakeEventRepo struct {
 	publishEvent *domain.Event
 	publishErr   error
 	publishCalls []publishCalls
+
+	cancelEvent *domain.Event
+	cancelErr   error
+	cancelCalls []cancelCalls
 }
 
 func (e *fakeEventRepo) Create(ctx context.Context, event domain.CreateEventParams) (*domain.Event, error) {
@@ -89,4 +98,12 @@ func (e *fakeEventRepo) Publish(ctx context.Context, id uuid.UUID) (*domain.Even
 		context: ctx,
 	})
 	return e.publishEvent, e.publishErr
+}
+
+func (e *fakeEventRepo) Cancel(ctx context.Context, id uuid.UUID) (*domain.Event, error) {
+	e.cancelCalls = append(e.cancelCalls, cancelCalls{
+		ID:      id,
+		context: ctx,
+	})
+	return e.cancelEvent, e.cancelErr
 }

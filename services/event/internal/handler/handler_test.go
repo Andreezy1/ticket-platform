@@ -288,6 +288,22 @@ func publishEvent() *domain.Event {
 	}
 }
 
+func cancelEvent() *domain.Event {
+	return &domain.Event{
+		ID:          testEventID,
+		VenueID:     testVenueID,
+		Title:       "Вечер джаза",
+		Description: nil,
+		StartsAt:    testStartsAt,
+		EndsAt:      nil,
+		Status:      "cancelled",
+		CreatedAt:   testStartsAt,
+		UpdatedAt:   testStartsAt,
+		PublishedAt: &testStartsAt,
+		DeletedAt:   nil,
+	}
+}
+
 func TestHandler_EventGetPublishedByID(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -444,6 +460,93 @@ func TestHandler_EventPublish(t *testing.T) {
 				}
 				if resp.PublishedAt == nil {
 					t.Errorf("response published_at = %s, want %s", resp.PublishedAt, "filled time")
+				}
+			}
+		})
+	}
+}
+
+func TestHandler_EventCancel(t *testing.T) {
+	tests := []struct {
+		name       string
+		svc        fakeEventService
+		wantID     uuid.UUID
+		wantCall   int
+		urlparam   string
+		wantStatus int
+	}{
+		{
+			name: "success cancel event",
+			svc: fakeEventService{
+				cancelEvent: cancelEvent()},
+			wantID:     testEventID,
+			wantCall:   1,
+			urlparam:   testEventID.String(),
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "uuid not found",
+			svc: fakeEventService{
+				cancelErr: domain.ErrNotFound,
+			},
+			wantCall:   1,
+			wantID:     testEventID,
+			urlparam:   testEventID.String(),
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "incorect uuid",
+			wantCall:   0,
+			urlparam:   "jsaffd",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "internal error",
+			svc: fakeEventService{
+				cancelErr: fmt.Errorf("error")},
+			wantID:     testEventID,
+			wantCall:   1,
+			urlparam:   testEventID.String(),
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			h := NewHandler(nil, &tt.svc)
+
+			req := newJSONRequest(t, http.MethodPost, "/events/"+tt.urlparam+"/cancel", "")
+			rec := httptest.NewRecorder()
+
+			router := chi.NewRouter()
+			h.RegisterRoutes(router)
+			router.ServeHTTP(rec, req)
+
+			if len(tt.svc.cancelCalls) != tt.wantCall {
+				t.Fatalf("service calls = %d, want %d", len(tt.svc.cancelCalls), tt.wantCall)
+			}
+			if tt.wantCall == 1 {
+				if tt.svc.cancelCalls[0].ID != tt.wantID {
+					t.Fatalf("service calls id = %s, want %s", tt.svc.cancelCalls[0].ID, tt.wantID)
+				}
+			}
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d, body=%s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if rec.Code == http.StatusOK {
+				var resp eventResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("failed to decode body: %v", err)
+				}
+				if resp.ID != tt.wantID {
+					t.Errorf("response event id = %s, want %s", resp.ID, tt.wantID)
+				}
+				if resp.Status != "cancelled" {
+					t.Errorf("response status = %s, want %s", resp.Status, "cancelled")
+				}
+				if resp.DeletedAt != nil {
+					t.Errorf("response deleted_at = %s, want %s", resp.DeletedAt, "nil")
 				}
 			}
 		})

@@ -18,6 +18,7 @@ type EventService interface {
 	Create(ctx context.Context, event domain.CreateEventParams) (*domain.Event, error)
 	GetPublishedByID(ctx context.Context, id uuid.UUID) (*domain.Event, error)
 	Publish(ctx context.Context, id uuid.UUID) (*domain.Event, error)
+	Cancel(ctx context.Context, id uuid.UUID) (*domain.Event, error)
 }
 
 type Handler struct {
@@ -38,6 +39,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/events", h.createEvents)
 	r.Get("/events/{id}", h.getPublishedByID)
 	r.Post("/events/{id}/publish", h.publish)
+	r.Post("/events/{id}/cancel", h.cancel)
 
 }
 
@@ -123,4 +125,24 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newEventResponse(publishEvent))
+}
+
+func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := logger.FromContext(ctx)
+
+	id, err := parseID(r)
+	if err != nil {
+		log.Error("parse id request error", slog.Any("error", err))
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	cancelEvent, err := h.eventService.Cancel(ctx, id)
+	if err != nil {
+		log.Info("cancel event error", slog.Any("error", err))
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newEventResponse(cancelEvent))
 }

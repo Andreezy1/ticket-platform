@@ -77,6 +77,22 @@ func publishedEvent() *domain.Event {
 	}
 }
 
+func cancelEvent() *domain.Event {
+	return &domain.Event{
+		ID:          eventID,
+		VenueID:     venueID,
+		Title:       "Вечер джаза",
+		Description: nil,
+		StartsAt:    startAt,
+		EndsAt:      nil,
+		Status:      "cancelled",
+		CreatedAt:   startAt,
+		UpdatedAt:   startAt,
+		PublishedAt: &startAt,
+		DeletedAt:   nil,
+	}
+}
+
 func TestService_CreateEvent(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -322,7 +338,81 @@ func TestService_Publish(t *testing.T) {
 				t.Fatalf("Publish() event got nil, want %v", tt.wantGetEvent)
 			}
 			if *publishEvent != *tt.wantGetEvent {
-				t.Errorf("Publish() create Event not equal: %v, want %v", publishEvent, tt.wantGetEvent)
+				t.Errorf("Publish() Event not equal: %v, want %v", publishEvent, tt.wantGetEvent)
+			}
+
+		})
+	}
+}
+
+func TestService_Cancel(t *testing.T) {
+	tests := []struct {
+		name         string
+		mutate       func(s *standEvent)
+		wantErr      error
+		wantGetEvent *domain.Event
+		wantID       uuid.UUID
+		wantCalls    int
+	}{
+		{
+			name: "succefull cancel event",
+			mutate: func(s *standEvent) {
+				s.eventRepo.cancelErr = nil
+				s.eventRepo.cancelEvent = cancelEvent()
+			},
+			wantID:       eventID,
+			wantGetEvent: cancelEvent(),
+			wantErr:      nil,
+			wantCalls:    1,
+		},
+		{
+			name: "repo return ErrNotFound",
+			mutate: func(s *standEvent) {
+				s.eventRepo.cancelErr = domain.ErrNotFound
+			},
+			wantID:    eventID,
+			wantErr:   domain.ErrNotFound,
+			wantCalls: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStandEvent(t)
+			if tt.mutate != nil {
+				tt.mutate(s)
+			}
+
+			cancelEvent, err := s.svc.Cancel(t.Context(), tt.wantID)
+
+			if len(s.eventRepo.cancelCalls) != tt.wantCalls {
+				t.Fatalf("Cancel() called with %d args, want %d", len(s.eventRepo.cancelCalls), tt.wantCalls)
+			}
+			if tt.wantCalls == 1 {
+				if s.eventRepo.cancelCalls[0].context != t.Context() {
+					t.Errorf("Cancel() called args with %s, want %s", s.eventRepo.cancelCalls[0].context, t.Context())
+				}
+				if s.eventRepo.cancelCalls[0].ID != tt.wantID {
+					t.Errorf("Cancel() called args with %s, want %s", s.eventRepo.cancelCalls[0].ID, tt.wantID)
+				}
+			}
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("Cancel() error = %v, want %v", err, tt.wantErr)
+				}
+				if cancelEvent != nil {
+					t.Fatalf("Cancel() event want nil, got %v", cancelEvent)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cancelEvent == nil {
+				t.Fatalf("Cancel() event got nil, want %v", tt.wantGetEvent)
+			}
+			if *cancelEvent != *tt.wantGetEvent {
+				t.Errorf("Cancel() Event not equal: %v, want %v", cancelEvent, tt.wantGetEvent)
 			}
 
 		})
